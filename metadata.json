@@ -1,0 +1,6 @@
+{
+  "name": "Warung Daeng Digital Signage Studio",
+  "description": "Web App & PWA studio untuk mengelola produk, aset media, desain promosi, iklan berbantuan AI, render video MP4 1366x768, playlist display, dan ekspor paket USB Warung Daeng.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

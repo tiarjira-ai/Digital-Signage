@@ -1,0 +1,356 @@
+{
+  "entities": {
+    "UserTenantLink": {
+      "title": "UserTenantLink",
+      "description": "Maps an authenticated user UID to their active tenant workspace.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "defaultTenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["owner", "admin", "marketing", "designer", "operator"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "defaultTenantId", "role", "updatedAt"]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Business workspace and brand configuration.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[a-z0-9\\-]+$" },
+        "businessType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "primaryColor": { "type": "string", "maxLength": 16 },
+        "accentColor": { "type": "string", "maxLength": 16 },
+        "logoAssetId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "suspended", "pending"] },
+        "defaultCurrency": { "type": "string", "enum": ["IDR"] },
+        "timezone": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "businessType", "status", "defaultCurrency", "timezone", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "Membership": {
+      "title": "Membership",
+      "description": "User role and active status within a tenant.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 180 },
+        "role": { "type": "string", "enum": ["owner", "admin", "marketing", "designer", "operator"] },
+        "status": { "type": "string", "enum": ["invited", "active", "disabled"] },
+        "invitedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "status", "invitedBy", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product category within a tenant.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sortOrder": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "sortOrder", "status", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Authoritative commercial product record with integer IDR pricing.",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "sku": { "type": "string", "maxLength": 64 },
+        "price": { "type": "integer" },
+        "promoPrice": { "type": "integer" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "imageAssetIds": { "type": "array" },
+        "featured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "inactive", "archived"] },
+        "sortOrder": { "type": "integer" },
+        "version": { "type": "integer" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["categoryId", "name", "price", "unit", "imageAssetIds", "featured", "status", "version", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "PriceHistory": {
+      "title": "PriceHistory",
+      "description": "Immutable price change audit entry for a product.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "oldPrice": { "type": "integer" },
+        "newPrice": { "type": "integer" },
+        "oldPromoPrice": { "type": "integer" },
+        "newPromoPrice": { "type": "integer" },
+        "reason": { "type": "string", "maxLength": 200 },
+        "changedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "changedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "oldPrice", "newPrice", "changedBy", "changedAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Uploaded or curated studio media asset metadata.",
+      "type": "object",
+      "properties": {
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "storagePath": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "mimeType": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "sizeBytes": { "type": "integer" },
+        "checksumSha256": { "type": "string", "maxLength": 128 },
+        "mediaType": { "type": "string", "enum": ["image", "video", "audio"] },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "tags": { "type": "array" },
+        "sourceAssetId": { "type": "string", "maxLength": 128 },
+        "processingStatus": { "type": "string", "enum": ["pending", "ready", "failed"] },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fileName", "storagePath", "mimeType", "sizeBytes", "mediaType", "tags", "processingStatus", "status", "createdBy", "createdAt"]
+    },
+    "Design": {
+      "title": "Design",
+      "description": "Creative studio design document with approval workflow and scenes.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "type": { "type": "string", "enum": ["poster", "video", "social"] },
+        "status": { "type": "string", "enum": ["draft", "review", "approved", "archived"] },
+        "currentVersion": { "type": "integer" },
+        "canvasWidth": { "type": "integer" },
+        "canvasHeight": { "type": "integer" },
+        "fps": { "type": "integer" },
+        "scenesJson": { "type": "string", "maxLength": 120000 },
+        "productSnapshots": { "type": "array" },
+        "latestRenderId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "type", "status", "currentVersion", "canvasWidth", "canvasHeight", "scenesJson", "productSnapshots", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "DesignVersion": {
+      "title": "DesignVersion",
+      "description": "Immutable design version snapshot locked upon approval or render.",
+      "type": "object",
+      "properties": {
+        "version": { "type": "integer" },
+        "canvasWidth": { "type": "integer" },
+        "canvasHeight": { "type": "integer" },
+        "fps": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "schemaVersion": { "type": "integer" },
+        "scenesJson": { "type": "string", "maxLength": 120000 },
+        "productSnapshots": { "type": "array" },
+        "status": { "type": "string", "enum": ["draft", "approved", "rendered"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["version", "canvasWidth", "canvasHeight", "schemaVersion", "scenesJson", "productSnapshots", "status", "createdBy", "createdAt"]
+    },
+    "Playlist": {
+      "title": "Playlist",
+      "description": "Ordered signage playback playlist for target displays.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "repeat": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "version": { "type": "integer" },
+        "scheduleSummary": { "type": "string", "maxLength": 200 },
+        "items": { "type": "array" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "repeat", "status", "version", "items", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "Display": {
+      "title": "Display",
+      "description": "Target TV display profile (e.g. Sharp LC-24LE175I USB player).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "orientation": { "type": "string", "enum": ["landscape", "portrait"] },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "assignedPlaylistId": { "type": "string", "maxLength": 128 },
+        "distributionMode": { "type": "string", "enum": ["usb"] },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "lastVerifiedNote": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "brand", "model", "width", "height", "orientation", "profileId", "distributionMode", "status", "updatedAt"]
+    },
+    "AiJob": {
+      "title": "AiJob",
+      "description": "Logged AI advertising draft job.",
+      "type": "object",
+      "properties": {
+        "task": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "campaignGoal": { "type": "string", "maxLength": 80 },
+        "tone": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["queued", "processing", "completed", "failed", "cancelled"] },
+        "providerId": { "type": "string", "maxLength": 64 },
+        "modelId": { "type": "string", "maxLength": 64 },
+        "promptVersion": { "type": "string", "maxLength": 32 },
+        "resultJson": { "type": "string", "maxLength": 50000 },
+        "creditsUsed": { "type": "integer" },
+        "approvedToDesignId": { "type": "string", "maxLength": 128 },
+        "requestedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["task", "status", "requestedBy", "createdAt"]
+    },
+    "RenderJob": {
+      "title": "RenderJob",
+      "description": "FFmpeg render job metadata and ffprobe validation results.",
+      "type": "object",
+      "properties": {
+        "designId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "designTitle": { "type": "string", "maxLength": 140 },
+        "designVersion": { "type": "integer" },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["queued", "processing", "validating", "completed", "failed", "cancelled"] },
+        "progress": { "type": "integer" },
+        "serverJobId": { "type": "string", "maxLength": 128 },
+        "outputUrl": { "type": "string", "maxLength": 500 },
+        "thumbnailUrl": { "type": "string", "maxLength": 500 },
+        "outputSizeBytes": { "type": "integer" },
+        "outputDurationMs": { "type": "integer" },
+        "codecSummary": { "type": "string", "maxLength": 160 },
+        "checksumSha256": { "type": "string", "maxLength": 128 },
+        "errorMessage": { "type": "string", "maxLength": 300 },
+        "idempotencyKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requestedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["designId", "designVersion", "profileId", "status", "progress", "idempotencyKey", "requestedBy", "createdAt", "updatedAt"]
+    },
+    "ExportRecord": {
+      "title": "ExportRecord",
+      "description": "USB export package history and manual verification checklist.",
+      "type": "object",
+      "properties": {
+        "playlistId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "playlistName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "displayId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "profileId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "serverExportId": { "type": "string", "maxLength": 128 },
+        "downloadUrl": { "type": "string", "maxLength": 500 },
+        "fileCount": { "type": "integer" },
+        "totalSizeBytes": { "type": "integer" },
+        "includeCombinedVideo": { "type": "boolean" },
+        "usbChecklistDone": { "type": "boolean" },
+        "tvTestPassed": { "type": "boolean" },
+        "tvTestNotes": { "type": "string", "maxLength": 300 },
+        "exportedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["playlistId", "playlistName", "displayId", "profileId", "fileCount", "usbChecklistDone", "tvTestPassed", "exportedBy", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable activity and security audit record.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 180 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "resourceType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "resourceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "outcome": { "type": "string", "enum": ["success", "denied", "error"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "action", "resourceType", "resourceId", "summary", "outcome", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/userTenants/{userId}": {
+      "schema": { "$ref": "#/entities/UserTenantLink" },
+      "description": "Maps authenticated users to their active tenant."
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/Tenant" },
+      "description": "Tenant profile and brand settings."
+    },
+    "/tenants/{tenantId}/memberships/{userId}": {
+      "schema": { "$ref": "#/entities/Membership" },
+      "description": "Tenant team memberships and RBAC roles."
+    },
+    "/tenants/{tenantId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Product categories scoped to tenant."
+    },
+    "/tenants/{tenantId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Product catalog with authoritative IDR pricing."
+    },
+    "/tenants/{tenantId}/products/{productId}/priceHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/PriceHistory" },
+      "description": "Immutable price change audit ledger."
+    },
+    "/tenants/{tenantId}/mediaAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Tenant media library metadata."
+    },
+    "/tenants/{tenantId}/designs/{designId}": {
+      "schema": { "$ref": "#/entities/Design" },
+      "description": "Design documents and editable scene definitions."
+    },
+    "/tenants/{tenantId}/designs/{designId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/DesignVersion" },
+      "description": "Immutable design version snapshots."
+    },
+    "/tenants/{tenantId}/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/Playlist" },
+      "description": "Signage playlists with ordered items."
+    },
+    "/tenants/{tenantId}/displays/{displayId}": {
+      "schema": { "$ref": "#/entities/Display" },
+      "description": "Target display hardware profiles."
+    },
+    "/tenants/{tenantId}/aiJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/AiJob" },
+      "description": "AI advertising job records."
+    },
+    "/tenants/{tenantId}/renderJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/RenderJob" },
+      "description": "FFmpeg render job tracking."
+    },
+    "/tenants/{tenantId}/exports/{exportId}": {
+      "schema": { "$ref": "#/entities/ExportRecord" },
+      "description": "USB export package history and TV checklist."
+    },
+    "/tenants/{tenantId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable tenant audit log."
+    }
+  }
+}

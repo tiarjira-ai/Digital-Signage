@@ -1,0 +1,550 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isPlatformAdmin() {
+      return isVerified() && request.auth.token.email == 'tiarjira@gmail.com';
+    }
+
+    // --- Master Gate (Tenant Membership & RBAC) ---
+    function memberDoc(tenantId) {
+      return get(/databases/$(database)/documents/tenants/$(tenantId)/memberships/$(request.auth.uid));
+    }
+    function isMember(tenantId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/tenants/$(tenantId)/memberships/$(request.auth.uid))
+        && memberDoc(tenantId).data.status == 'active';
+    }
+    function memberRole(tenantId) {
+      return memberDoc(tenantId).data.role;
+    }
+    function hasAnyRole(tenantId, roles) {
+      return isMember(tenantId) && (memberRole(tenantId) in roles);
+    }
+    function isTenantOwnerOrAdmin(tenantId) {
+      return hasAnyRole(tenantId, ['owner', 'admin']);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserTenantLink(data, userId) {
+      return data.keys().hasAll(['userId', 'defaultTenantId', 'role', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'defaultTenantId', 'role', 'updatedAt'])
+        && data.userId == userId
+        && isValidId(data.defaultTenantId)
+        && data.role in ['owner', 'admin', 'marketing', 'designer', 'operator']
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTenant(data) {
+      return data.keys().hasAll(['name', 'slug', 'businessType', 'status', 'defaultCurrency', 'timezone', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'slug', 'businessType', 'tagline', 'primaryColor', 'accentColor', 'logoAssetId', 'status', 'defaultCurrency', 'timezone', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 120 && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.businessType is string && data.businessType.size() >= 1 && data.businessType.size() <= 80
+        && (!data.keys().hasAny(['tagline']) || (data.tagline is string && data.tagline.size() <= 200))
+        && (!data.keys().hasAny(['primaryColor']) || (data.primaryColor is string && data.primaryColor.size() <= 16))
+        && (!data.keys().hasAny(['accentColor']) || (data.accentColor is string && data.accentColor.size() <= 16))
+        && (!data.keys().hasAny(['logoAssetId']) || (data.logoAssetId is string && data.logoAssetId.size() <= 128))
+        && data.status in ['active', 'suspended', 'pending']
+        && data.defaultCurrency == 'IDR'
+        && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 64
+        && isValidId(data.ownerUid)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMembership(data, targetUserId) {
+      return data.keys().hasAll(['userId', 'role', 'status', 'invitedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'email', 'role', 'status', 'invitedBy', 'createdAt', 'updatedAt'])
+        && data.userId == targetUserId
+        && (!data.keys().hasAny(['displayName']) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!data.keys().hasAny(['email']) || (data.email is string && data.email.size() <= 180))
+        && data.role in ['owner', 'admin', 'marketing', 'designer', 'operator']
+        && data.status in ['invited', 'active', 'disabled']
+        && isValidId(data.invitedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['name', 'sortOrder', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'sortOrder', 'status', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.status in ['active', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['categoryId', 'name', 'price', 'unit', 'imageAssetIds', 'featured', 'status', 'version', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['categoryId', 'name', 'description', 'sku', 'price', 'promoPrice', 'unit', 'imageAssetIds', 'featured', 'status', 'sortOrder', 'version', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.categoryId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 500))
+        && (!data.keys().hasAny(['sku']) || (data.sku is string && data.sku.size() <= 64))
+        && data.price is int && data.price >= 0 && data.price <= 1000000000
+        && (!data.keys().hasAny(['promoPrice']) || data.promoPrice == null || (data.promoPrice is int && data.promoPrice >= 0 && data.promoPrice < data.price))
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 32
+        && data.imageAssetIds is list && data.imageAssetIds.size() <= 10
+        && (data.imageAssetIds.size() == 0 || (data.imageAssetIds[0] is string && data.imageAssetIds[0].size() <= 128))
+        && data.featured is bool
+        && data.status in ['active', 'inactive', 'archived']
+        && (!data.keys().hasAny(['sortOrder']) || (data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000))
+        && data.version is int && data.version >= 1
+        && isValidId(data.createdBy)
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPriceHistory(data, productId) {
+      return data.keys().hasAll(['productId', 'oldPrice', 'newPrice', 'changedBy', 'changedAt'])
+        && data.keys().hasOnly(['productId', 'oldPrice', 'newPrice', 'oldPromoPrice', 'newPromoPrice', 'reason', 'changedBy', 'changedAt'])
+        && data.productId == productId
+        && data.oldPrice is int && data.oldPrice >= 0
+        && data.newPrice is int && data.newPrice >= 0
+        && (!data.keys().hasAny(['oldPromoPrice']) || data.oldPromoPrice == null || data.oldPromoPrice is int)
+        && (!data.keys().hasAny(['newPromoPrice']) || data.newPromoPrice == null || data.newPromoPrice is int)
+        && (!data.keys().hasAny(['reason']) || (data.reason is string && data.reason.size() <= 200))
+        && data.changedBy == request.auth.uid
+        && data.changedAt == request.time;
+    }
+
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll(['fileName', 'storagePath', 'mimeType', 'sizeBytes', 'mediaType', 'tags', 'processingStatus', 'status', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['fileName', 'storagePath', 'mimeType', 'sizeBytes', 'checksumSha256', 'mediaType', 'width', 'height', 'durationMs', 'tags', 'sourceAssetId', 'processingStatus', 'status', 'createdBy', 'createdAt'])
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 180
+        && data.storagePath is string && data.storagePath.size() >= 1 && data.storagePath.size() <= 500
+        && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 100
+        && data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 104857600
+        && (!data.keys().hasAny(['checksumSha256']) || (data.checksumSha256 is string && data.checksumSha256.size() <= 128))
+        && data.mediaType in ['image', 'video', 'audio']
+        && (!data.keys().hasAny(['width']) || (data.width is int && data.width >= 0 && data.width <= 16384))
+        && (!data.keys().hasAny(['height']) || (data.height is int && data.height >= 0 && data.height <= 16384))
+        && (!data.keys().hasAny(['durationMs']) || (data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 3600000))
+        && data.tags is list && data.tags.size() <= 20
+        && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 40))
+        && (!data.keys().hasAny(['sourceAssetId']) || (data.sourceAssetId is string && data.sourceAssetId.size() <= 128))
+        && data.processingStatus in ['pending', 'ready', 'failed']
+        && data.status in ['active', 'archived']
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDesign(data) {
+      return data.keys().hasAll(['title', 'type', 'status', 'currentVersion', 'canvasWidth', 'canvasHeight', 'scenesJson', 'productSnapshots', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'type', 'status', 'currentVersion', 'canvasWidth', 'canvasHeight', 'fps', 'scenesJson', 'productSnapshots', 'latestRenderId', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.type in ['poster', 'video', 'social']
+        && data.status in ['draft', 'review', 'approved', 'archived']
+        && data.currentVersion is int && data.currentVersion >= 1
+        && data.canvasWidth is int && data.canvasWidth >= 320 && data.canvasWidth <= 3840
+        && data.canvasHeight is int && data.canvasHeight >= 240 && data.canvasHeight <= 2160
+        && (!data.keys().hasAny(['fps']) || (data.fps is int && data.fps >= 1 && data.fps <= 60))
+        && data.scenesJson is string && data.scenesJson.size() >= 2 && data.scenesJson.size() <= 120000
+        && data.productSnapshots is list && data.productSnapshots.size() <= 30
+        && (!data.keys().hasAny(['latestRenderId']) || data.latestRenderId == null || (data.latestRenderId is string && data.latestRenderId.size() <= 128))
+        && isValidId(data.createdBy)
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidDesignVersion(data) {
+      return data.keys().hasAll(['version', 'canvasWidth', 'canvasHeight', 'schemaVersion', 'scenesJson', 'productSnapshots', 'status', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['version', 'canvasWidth', 'canvasHeight', 'fps', 'durationMs', 'schemaVersion', 'scenesJson', 'productSnapshots', 'status', 'createdBy', 'createdAt'])
+        && data.version is int && data.version >= 1
+        && data.canvasWidth is int && data.canvasWidth >= 320 && data.canvasWidth <= 3840
+        && data.canvasHeight is int && data.canvasHeight >= 240 && data.canvasHeight <= 2160
+        && (!data.keys().hasAny(['fps']) || (data.fps is int && data.fps >= 1 && data.fps <= 60))
+        && (!data.keys().hasAny(['durationMs']) || (data.durationMs is int && data.durationMs >= 500 && data.durationMs <= 600000))
+        && data.schemaVersion is int && data.schemaVersion >= 1
+        && data.scenesJson is string && data.scenesJson.size() >= 2 && data.scenesJson.size() <= 120000
+        && data.productSnapshots is list && data.productSnapshots.size() <= 30
+        && data.status in ['draft', 'approved', 'rendered']
+        && data.createdBy == request.auth.uid
+        && data.createdAt == request.time;
+    }
+
+    function isValidPlaylist(data) {
+      return data.keys().hasAll(['name', 'repeat', 'status', 'version', 'items', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'description', 'repeat', 'status', 'version', 'scheduleSummary', 'items', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 400))
+        && data.repeat is bool
+        && data.status in ['active', 'inactive']
+        && data.version is int && data.version >= 1
+        && (!data.keys().hasAny(['scheduleSummary']) || (data.scheduleSummary is string && data.scheduleSummary.size() <= 200))
+        && data.items is list && data.items.size() <= 50
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidDisplay(data) {
+      return data.keys().hasAll(['name', 'brand', 'model', 'width', 'height', 'orientation', 'profileId', 'distributionMode', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'brand', 'model', 'width', 'height', 'orientation', 'profileId', 'assignedPlaylistId', 'distributionMode', 'status', 'lastVerifiedNote', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80
+        && data.model is string && data.model.size() >= 1 && data.model.size() <= 80
+        && data.width is int && data.width >= 320 && data.width <= 3840
+        && data.height is int && data.height >= 240 && data.height <= 2160
+        && data.orientation in ['landscape', 'portrait']
+        && data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 80
+        && (!data.keys().hasAny(['assignedPlaylistId']) || data.assignedPlaylistId == null || (data.assignedPlaylistId is string && data.assignedPlaylistId.size() <= 128))
+        && data.distributionMode == 'usb'
+        && data.status in ['active', 'inactive']
+        && (!data.keys().hasAny(['lastVerifiedNote']) || (data.lastVerifiedNote is string && data.lastVerifiedNote.size() <= 300))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAiJob(data) {
+      return data.keys().hasAll(['task', 'status', 'requestedBy', 'createdAt'])
+        && data.keys().hasOnly(['task', 'productId', 'campaignGoal', 'tone', 'status', 'providerId', 'modelId', 'promptVersion', 'resultJson', 'creditsUsed', 'approvedToDesignId', 'requestedBy', 'createdAt'])
+        && data.task is string && data.task.size() >= 1 && data.task.size() <= 64
+        && (!data.keys().hasAny(['productId']) || (data.productId is string && data.productId.size() <= 128))
+        && (!data.keys().hasAny(['campaignGoal']) || (data.campaignGoal is string && data.campaignGoal.size() <= 80))
+        && (!data.keys().hasAny(['tone']) || (data.tone is string && data.tone.size() <= 64))
+        && data.status in ['queued', 'processing', 'completed', 'failed', 'cancelled']
+        && (!data.keys().hasAny(['providerId']) || (data.providerId is string && data.providerId.size() <= 64))
+        && (!data.keys().hasAny(['modelId']) || (data.modelId is string && data.modelId.size() <= 64))
+        && (!data.keys().hasAny(['promptVersion']) || (data.promptVersion is string && data.promptVersion.size() <= 32))
+        && (!data.keys().hasAny(['resultJson']) || (data.resultJson is string && data.resultJson.size() <= 50000))
+        && (!data.keys().hasAny(['creditsUsed']) || (data.creditsUsed is int && data.creditsUsed >= 0))
+        && (!data.keys().hasAny(['approvedToDesignId']) || (data.approvedToDesignId is string && data.approvedToDesignId.size() <= 128))
+        && isValidId(data.requestedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRenderJob(data) {
+      return data.keys().hasAll(['designId', 'designVersion', 'profileId', 'status', 'progress', 'idempotencyKey', 'requestedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['designId', 'designTitle', 'designVersion', 'profileId', 'status', 'progress', 'serverJobId', 'outputUrl', 'thumbnailUrl', 'outputSizeBytes', 'outputDurationMs', 'codecSummary', 'checksumSha256', 'errorMessage', 'idempotencyKey', 'requestedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.designId)
+        && (!data.keys().hasAny(['designTitle']) || (data.designTitle is string && data.designTitle.size() <= 140))
+        && data.designVersion is int && data.designVersion >= 1
+        && data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 80
+        && data.status in ['queued', 'processing', 'validating', 'completed', 'failed', 'cancelled']
+        && data.progress is int && data.progress >= 0 && data.progress <= 100
+        && (!data.keys().hasAny(['serverJobId']) || (data.serverJobId is string && data.serverJobId.size() <= 128))
+        && (!data.keys().hasAny(['outputUrl']) || (data.outputUrl is string && data.outputUrl.size() <= 500))
+        && (!data.keys().hasAny(['thumbnailUrl']) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 500))
+        && (!data.keys().hasAny(['outputSizeBytes']) || (data.outputSizeBytes is int && data.outputSizeBytes >= 0))
+        && (!data.keys().hasAny(['outputDurationMs']) || (data.outputDurationMs is int && data.outputDurationMs >= 0))
+        && (!data.keys().hasAny(['codecSummary']) || (data.codecSummary is string && data.codecSummary.size() <= 160))
+        && (!data.keys().hasAny(['checksumSha256']) || (data.checksumSha256 is string && data.checksumSha256.size() <= 128))
+        && (!data.keys().hasAny(['errorMessage']) || (data.errorMessage is string && data.errorMessage.size() <= 300))
+        && data.idempotencyKey is string && data.idempotencyKey.size() >= 1 && data.idempotencyKey.size() <= 128
+        && isValidId(data.requestedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidExportRecord(data) {
+      return data.keys().hasAll(['playlistId', 'playlistName', 'displayId', 'profileId', 'fileCount', 'usbChecklistDone', 'tvTestPassed', 'exportedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['playlistId', 'playlistName', 'displayId', 'profileId', 'serverExportId', 'downloadUrl', 'fileCount', 'totalSizeBytes', 'includeCombinedVideo', 'usbChecklistDone', 'tvTestPassed', 'tvTestNotes', 'exportedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.playlistId)
+        && data.playlistName is string && data.playlistName.size() >= 1 && data.playlistName.size() <= 120
+        && isValidId(data.displayId)
+        && data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 80
+        && (!data.keys().hasAny(['serverExportId']) || (data.serverExportId is string && data.serverExportId.size() <= 128))
+        && (!data.keys().hasAny(['downloadUrl']) || (data.downloadUrl is string && data.downloadUrl.size() <= 500))
+        && data.fileCount is int && data.fileCount >= 0 && data.fileCount <= 100
+        && (!data.keys().hasAny(['totalSizeBytes']) || (data.totalSizeBytes is int && data.totalSizeBytes >= 0))
+        && (!data.keys().hasAny(['includeCombinedVideo']) || data.includeCombinedVideo is bool)
+        && data.usbChecklistDone is bool
+        && data.tvTestPassed is bool
+        && (!data.keys().hasAny(['tvTestNotes']) || (data.tvTestNotes is string && data.tvTestNotes.size() <= 300))
+        && isValidId(data.exportedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorId', 'action', 'resourceType', 'resourceId', 'summary', 'outcome', 'createdAt'])
+        && data.keys().hasOnly(['actorId', 'actorEmail', 'action', 'resourceType', 'resourceId', 'summary', 'outcome', 'createdAt'])
+        && data.actorId == request.auth.uid
+        && (!data.keys().hasAny(['actorEmail']) || (data.actorEmail is string && data.actorEmail.size() <= 180))
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.resourceType is string && data.resourceType.size() >= 1 && data.resourceType.size() <= 64
+        && data.resourceId is string && data.resourceId.size() >= 1 && data.resourceId.size() <= 128
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
+        && data.outcome in ['success', 'denied', 'error']
+        && data.createdAt == request.time;
+    }
+
+    // --- Collection Rules ---
+    match /userTenants/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(userId) && request.auth.uid == userId
+        && isValidUserTenantLink(incoming(), userId);
+      allow update: if isVerified() && isValidId(userId) && request.auth.uid == userId
+        && isValidUserTenantLink(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['defaultTenantId', 'role', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /tenants/{tenantId} {
+      allow get: if isValidId(tenantId) && (isMember(tenantId) || isPlatformAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isPlatformAdmin());
+      allow create: if isVerified() && isValidId(tenantId)
+        && isValidTenant(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/tenants/$(tenantId)/memberships/$(request.auth.uid));
+      allow update: if isVerified() && isValidId(tenantId)
+        && isValidTenant(incoming())
+        && isTenantOwnerOrAdmin(tenantId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'primaryColor', 'accentColor', 'logoAssetId', 'timezone', 'updatedAt']);
+      allow delete: if false;
+
+      match /memberships/{userId} {
+        allow get: if isValidId(tenantId) && isValidId(userId)
+          && isSignedIn()
+          && (request.auth.uid == userId || isTenantOwnerOrAdmin(tenantId) || isPlatformAdmin());
+        allow list: if isTenantOwnerOrAdmin(tenantId) || (isSignedIn() && resource.data.userId == request.auth.uid);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(userId)
+          && isValidMembership(incoming(), userId)
+          && incoming().createdAt == request.time
+          && (
+            (userId == request.auth.uid && incoming().role == 'owner' && incoming().invitedBy == request.auth.uid
+              && getAfter(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid)
+            || (isTenantOwnerOrAdmin(tenantId) && incoming().invitedBy == request.auth.uid
+              && (memberRole(tenantId) == 'owner' || incoming().role != 'owner'))
+          );
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(userId)
+          && isValidMembership(incoming(), userId)
+          && isTenantOwnerOrAdmin(tenantId)
+          && incoming().userId == existing().userId
+          && incoming().invitedBy == existing().invitedBy
+          && incoming().createdAt == existing().createdAt
+          && (memberRole(tenantId) == 'owner' || (existing().role != 'owner' && incoming().role != 'owner'))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'displayName', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /categories/{categoryId} {
+        allow get: if isValidId(tenantId) && isValidId(categoryId) && isMember(tenantId);
+        allow list: if isMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(categoryId)
+          && isValidCategory(incoming())
+          && isTenantOwnerOrAdmin(tenantId)
+          && incoming().createdAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(categoryId)
+          && isValidCategory(incoming())
+          && isTenantOwnerOrAdmin(tenantId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sortOrder', 'status', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /products/{productId} {
+        allow get: if isValidId(tenantId) && isValidId(productId) && isMember(tenantId);
+        allow list: if isMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(productId)
+          && isValidProduct(incoming())
+          && isTenantOwnerOrAdmin(tenantId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().updatedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/tenants/$(tenantId)/categories/$(incoming().categoryId));
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(productId)
+          && isValidProduct(incoming())
+          && isTenantOwnerOrAdmin(tenantId)
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedBy == request.auth.uid
+          && incoming().version == existing().version + 1
+          && (
+            (incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'sku', 'categoryId', 'unit', 'imageAssetIds', 'featured', 'sortOrder', 'status', 'version', 'updatedBy', 'updatedAt']))
+            || (incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'sku', 'categoryId', 'price', 'promoPrice', 'unit', 'imageAssetIds', 'featured', 'sortOrder', 'status', 'version', 'updatedBy', 'updatedAt']))
+          );
+        allow delete: if false;
+
+        match /priceHistory/{historyId} {
+          allow get: if isValidId(tenantId) && isValidId(productId) && isValidId(historyId) && isMember(tenantId);
+          allow list: if isMember(tenantId);
+          allow create: if isVerified() && isValidId(tenantId) && isValidId(productId) && isValidId(historyId)
+            && isValidPriceHistory(incoming(), productId)
+            && isTenantOwnerOrAdmin(tenantId)
+            && existsAfter(/databases/$(database)/documents/tenants/$(tenantId)/products/$(productId));
+          allow update, delete: if false;
+        }
+      }
+
+      match /mediaAssets/{assetId} {
+        allow get: if isValidId(tenantId) && isValidId(assetId) && isMember(tenantId);
+        allow list: if isMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(assetId)
+          && isValidMediaAsset(incoming())
+          && hasAnyRole(tenantId, ['owner', 'admin', 'marketing', 'designer'])
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(assetId)
+          && isValidMediaAsset(incoming())
+          && hasAnyRole(tenantId, ['owner', 'admin', 'marketing', 'designer'])
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['tags', 'status', 'processingStatus']);
+        allow delete: if false;
+      }
+
+      match /designs/{designId} {
+        allow get: if isValidId(tenantId) && isValidId(designId) && isMember(tenantId);
+        allow list: if isMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(designId)
+          && isValidDesign(incoming())
+          && hasAnyRole(tenantId, ['owner', 'admin', 'marketing', 'designer'])
+          && incoming().createdBy == request.auth.uid
+          && incoming().updatedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().status == 'draft';
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(designId)
+          && isValidDesign(incoming())
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedBy == request.auth.uid
+          && (
+            (hasAnyRole(tenantId, ['owner', 'admin', 'marketing', 'designer'])
+              && existing().status != 'approved'
+              && incoming().status in ['draft', 'review']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'status', 'currentVersion', 'canvasWidth', 'canvasHeight', 'fps', 'scenesJson', 'productSnapshots', 'latestRenderId', 'updatedBy', 'updatedAt']))
+            || (isTenantOwnerOrAdmin(tenantId)
+              && incoming().status in ['approved', 'archived', 'draft', 'review']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'status', 'currentVersion', 'canvasWidth', 'canvasHeight', 'fps', 'scenesJson', 'productSnapshots', 'latestRenderId', 'updatedBy', 'updatedAt']))
+          );
+        allow delete: if false;
+
+        match /versions/{versionId} {
+          allow get: if isValidId(tenantId) && isValidId(designId) && isValidId(versionId) && isMember(tenantId);
+          allow list: if isMember(tenantId);
+          allow create: if isVerified() && isValidId(tenantId) && isValidId(designId) && isValidId(versionId)
+            && isValidDesignVersion(incoming())
+            && hasAnyRole(tenantId, ['owner', 'admin', 'marketing', 'designer'])
+            && (incoming().status != 'approved' || isTenantOwnerOrAdmin(tenantId))
+            && existsAfter(/databases/$(database)/documents/tenants/$(tenantId)/designs/$(designId));
+          allow update, delete: if false;
+        }
+      }
+
+      match /playlists/{playlistId} {
+        allow get: if isValidId(tenantId) && isValidId(playlistId) && isMember(tenantId);
+        allow list: if isMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(playlistId)
+          && isValidPlaylist(incoming())
+          && isTenantOwnerOrAdmin(tenantId)
+          && incoming().updatedBy == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(playlistId)
+          && isValidPlaylist(incoming())
+          && isTenantOwnerOrAdmin(tenantId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedBy == request.auth.uid
+          && incoming().version == existing().version + 1
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'repeat', 'status', 'version', 'scheduleSummary', 'items', 'updatedBy', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /displays/{displayId} {
+        allow get: if isValidId(tenantId) && isValidId(displayId) && isMember(tenantId);
+        allow list: if isMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(displayId)
+          && isValidDisplay(incoming())
+          && isTenantOwnerOrAdmin(tenantId);
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(displayId)
+          && isValidDisplay(incoming())
+          && (
+            (isTenantOwnerOrAdmin(tenantId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'brand', 'model', 'width', 'height', 'orientation', 'profileId', 'assignedPlaylistId', 'status', 'lastVerifiedNote', 'updatedAt']))
+            || (hasAnyRole(tenantId, ['operator'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['lastVerifiedNote', 'updatedAt']))
+          );
+        allow delete: if false;
+      }
+
+      match /aiJobs/{jobId} {
+        allow get: if isValidId(tenantId) && isValidId(jobId) && isMember(tenantId);
+        allow list: if isMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(jobId)
+          && isValidAiJob(incoming())
+          && hasAnyRole(tenantId, ['owner', 'admin', 'marketing', 'designer'])
+          && incoming().requestedBy == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(jobId)
+          && isValidAiJob(incoming())
+          && hasAnyRole(tenantId, ['owner', 'admin', 'marketing', 'designer'])
+          && incoming().requestedBy == existing().requestedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['approvedToDesignId', 'status']);
+        allow delete: if false;
+      }
+
+      match /renderJobs/{jobId} {
+        allow get: if isValidId(tenantId) && isValidId(jobId) && isMember(tenantId);
+        allow list: if isMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(jobId)
+          && isValidRenderJob(incoming())
+          && hasAnyRole(tenantId, ['owner', 'admin', 'marketing', 'designer'])
+          && incoming().requestedBy == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(jobId)
+          && isValidRenderJob(incoming())
+          && hasAnyRole(tenantId, ['owner', 'admin', 'marketing', 'designer'])
+          && incoming().requestedBy == existing().requestedBy
+          && incoming().createdAt == existing().createdAt
+          && existing().status != 'completed'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'outputUrl', 'thumbnailUrl', 'outputSizeBytes', 'outputDurationMs', 'codecSummary', 'checksumSha256', 'errorMessage', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /exports/{exportId} {
+        allow get: if isValidId(tenantId) && isValidId(exportId) && isMember(tenantId);
+        allow list: if isMember(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(exportId)
+          && isValidExportRecord(incoming())
+          && isMember(tenantId)
+          && incoming().exportedBy == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerified() && isValidId(tenantId) && isValidId(exportId)
+          && isValidExportRecord(incoming())
+          && isMember(tenantId)
+          && incoming().exportedBy == existing().exportedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['usbChecklistDone', 'tvTestPassed', 'tvTestNotes', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /auditLogs/{logId} {
+        allow get: if isValidId(tenantId) && isValidId(logId) && isTenantOwnerOrAdmin(tenantId);
+        allow list: if isTenantOwnerOrAdmin(tenantId);
+        allow create: if isVerified() && isValidId(tenantId) && isValidId(logId)
+          && isValidAuditLog(incoming())
+          && isMember(tenantId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}
